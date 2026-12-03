@@ -427,6 +427,17 @@ section.dmp-block:nth-of-type(2)::after{animation-delay:60ms;}
       })
     }
 
+    function menuShouldCloseOnScroll(parts) {
+      const source = parts && parts.target
+      const menu = parts && parts.menu
+      const trigger = parts && parts.trigger
+      const within = (node) =>
+        Boolean(node && source && typeof node.contains === 'function' && node.contains(source))
+      if (within(menu)) return false
+      if (within(trigger)) return false
+      return true
+    }
+
     function anchorKey(kind, workspace, name) {
       return String(kind) + ':' + String(workspace || '') + ':' + String(name || '')
     }
@@ -705,16 +716,23 @@ section.dmp-block:nth-of-type(2)::after{animation-delay:60ms;}
           setOpen(false)
           if (triggerRef.current) triggerRef.current.focus()
         }
-        const onViewport = () => setOpen(false)
+        const onResize = () => setOpen(false)
+        const onScroll = (event) => {
+          // The menu is its own scroll container; scrolling inside it (wheel or
+          // scrollbar drag) must not close it. Scrolling any other ancestor still
+          // does, because the menu is position:fixed and would go stale.
+          if (!menuShouldCloseOnScroll({ target: event.target, menu: menuRef.current, trigger: triggerRef.current })) return
+          setOpen(false)
+        }
         document.addEventListener('pointerdown', onPointer, true)
         document.addEventListener('keydown', onKey)
-        window.addEventListener('resize', onViewport)
-        window.addEventListener('scroll', onViewport, true)
+        window.addEventListener('resize', onResize)
+        window.addEventListener('scroll', onScroll, true)
         return () => {
           document.removeEventListener('pointerdown', onPointer, true)
           document.removeEventListener('keydown', onKey)
-          window.removeEventListener('resize', onViewport)
-          window.removeEventListener('scroll', onViewport, true)
+          window.removeEventListener('resize', onResize)
+          window.removeEventListener('scroll', onScroll, true)
         }
       }, [open, props.workspaces.length])
 
@@ -884,6 +902,7 @@ section.dmp-block:nth-of-type(2)::after{animation-delay:60ms;}
         querySearch,
         wsSectionId,
         workspaceExpansion,
+        menuShouldCloseOnScroll,
       }
     }
 

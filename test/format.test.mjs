@@ -467,6 +467,30 @@ test('workspaceExpansion keys are scoped per workspace', () => {
   assert.deepEqual(helpers.workspaceExpansion('alpha').sections, {})
 })
 
+function scrollParts(source, insideMenu, insideTrigger) {
+  const menu = { contains: (node) => insideMenu.includes(node) }
+  const trigger = { contains: (node) => insideTrigger.includes(node) }
+  return { target: source, menu, trigger }
+}
+
+test('menuShouldCloseOnScroll keeps the menu open for scrolls inside it', () => {
+  const row = { id: 'row' }
+  assert.equal(helpers.menuShouldCloseOnScroll(scrollParts(row, [row], [])), false)
+})
+
+test('menuShouldCloseOnScroll keeps the menu open for scrolls inside the trigger', () => {
+  const label = { id: 'label' }
+  assert.equal(helpers.menuShouldCloseOnScroll(scrollParts(label, [], [label])), false)
+})
+
+test('menuShouldCloseOnScroll closes for document or unrelated scroll sources', () => {
+  const documentLike = { nodeType: 9 }
+  const unrelated = { id: 'page' }
+  assert.equal(helpers.menuShouldCloseOnScroll(scrollParts(documentLike, [], [])), true)
+  assert.equal(helpers.menuShouldCloseOnScroll(scrollParts(unrelated, [], [])), true)
+  assert.equal(helpers.menuShouldCloseOnScroll({}), true)
+})
+
 test('panel smoke: a ready workspace opens only the block, not the sections', () => {
   // The stub does not run effects or state updates, so this seeds the state the
   // pick effect would land once the snapshot arrives: block open, sections shut.
