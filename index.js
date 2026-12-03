@@ -686,23 +686,22 @@ function buildBrief(entry, context) {
   if (entry.memory.count) {
     if (entry.memory.dirs && entry.memory.dirs.length) lines.push('- 目录：' + entry.memory.dirs.join('；'))
     lines.push(
-      '- 共 ' + entry.memory.count + ' 个文件' + (entry.memory.folded ? '（合并同名 ' + entry.memory.folded + ' 个）' : '') + '：',
+      '- 共 ' + entry.memory.count + ' 个文件' + (entry.memory.folded ? '（合并同名 ' + entry.memory.folded + ' 个）' : ''),
     )
     const index = memoryIndexInfo(entry)
-    if (index) {
-      lines.push(
-        '- 索引：MEMORY.md ✓（列出 ' +
-          index.covered +
-          ' 篇' +
-          (index.missing > 0 ? '，索引未列出 ' + index.missing + ' 篇' : '') +
-          '）',
-      )
-    } else {
+    if (!index) {
       lines.push('- 索引：未发现')
+    } else {
+      const parts = []
+      if (index.covered > 0) parts.push('列出 ' + index.covered + ' 篇')
+      if (index.missing > 0) parts.push('未列出 ' + index.missing + ' 篇')
+      else if (index.covered > 0) parts.push('与索引一致')
+      lines.push('- 索引：MEMORY.md ✓（' + (parts.length ? parts.join('，') : '无其他记忆文件') + '）')
     }
     const totalBytes = entry.memory.files.reduce((sum, file) => sum + (Number(file.bytes) || 0), 0)
     const maxBytes = entry.memory.files.reduce((max, file) => Math.max(max, Number(file.bytes) || 0), 0)
-    lines.push('- 共 ' + formatSize(totalBytes) + '｜最大 ' + formatSize(maxBytes))
+    const merged = entry.memory.folded ? '（合并后 ' + entry.memory.files.length + ' 篇）' : ''
+    lines.push('- 体量：' + formatSize(totalBytes) + merged + '，最大 ' + formatSize(maxBytes))
     const shown = entry.memory.files.slice(0, 20)
     for (const file of shown) {
       const large = file.bytes >= 64 * 1024 ? '，' + file.bytes + ' B' : ''

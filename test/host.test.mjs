@@ -67,6 +67,13 @@ write(path.join(wsBig, 'memory', 'one.md'), 'x'.repeat(120 * 1024))
 const wsIndexGap = path.join(root, 'workspace-index-gap')
 write(path.join(wsIndexGap, 'memory', 'MEMORY.md'), '# Index\n\n- nothing listed\n')
 write(path.join(wsIndexGap, 'memory', 'other.md'), '# Other\n')
+const wsIndexOk = path.join(root, 'workspace-index-ok')
+write(path.join(wsIndexOk, 'memory', 'MEMORY.md'), '# Index\n\n- alpha.md\n')
+write(path.join(wsIndexOk, 'memory', 'alpha.md'), '# Alpha\n')
+const wsIndexPartial = path.join(root, 'workspace-index-partial')
+write(path.join(wsIndexPartial, 'memory', 'MEMORY.md'), '# Index\n\n- known.md\n')
+write(path.join(wsIndexPartial, 'memory', 'known.md'), '# Known\n')
+write(path.join(wsIndexPartial, 'memory', 'extra.md'), '# Extra\n')
 
 const routes = new Map()
 const listeners = new Map()
@@ -84,6 +91,8 @@ const ctx = {
           { path: wsFolded, updatedAt: '2025-12-28T00:00:00Z' },
           { path: wsBig, updatedAt: '2025-12-27T00:00:00Z' },
           { path: wsIndexGap, updatedAt: '2025-12-26T00:00:00Z' },
+          { path: wsIndexOk, updatedAt: '2025-12-25T00:00:00Z' },
+          { path: wsIndexPartial, updatedAt: '2025-12-24T00:00:00Z' },
         ],
       }
     }
@@ -242,13 +251,34 @@ test('same-name files across memory dirs fold to one entry', async () => {
 test('oversized memory file keeps its byte size and feeds the size line', async () => {
   const data = json(await call(api(), { url: '/dsh-mounts/api?workspace=workspace-big' }))
   assert.match(data.brief, /- one\.md（\d{4}-\d{2}-\d{2}，122880 B）/)
-  assert.match(data.brief, /- 共 120\.0 KB｜最大 120\.0 KB/)
+  assert.match(data.brief, /- 体量：120\.0 KB，最大 120\.0 KB/)
 })
 
 test('brief reports index entries the index does not list', async () => {
   const data = json(await call(api(), { url: '/dsh-mounts/api?workspace=workspace-index-gap' }))
-  assert.match(data.brief, /索引未列出 1 篇/)
+  assert.match(data.brief, /- 索引：MEMORY\.md ✓（未列出 1 篇）/)
   assert.doesNotMatch(data.brief, /索引：未发现/)
+})
+
+test('index line omits zero-count noise when nothing is listed', async () => {
+  const brief = json(await call(api(), { url: '/dsh-mounts/api?workspace=workspace-index-gap' })).brief
+  assert.doesNotMatch(brief, /列出 0 篇/)
+  assert.match(brief, /未列出 1 篇/)
+})
+
+test('index line reports agreement and partial coverage', async () => {
+  const ok = json(await call(api(), { url: '/dsh-mounts/api?workspace=workspace-index-ok' })).brief
+  assert.match(ok, /- 索引：MEMORY\.md ✓（列出 1 篇，与索引一致）/)
+  assert.doesNotMatch(ok, /未列出/)
+  const partial = json(await call(api(), { url: '/dsh-mounts/api?workspace=workspace-index-partial' })).brief
+  assert.match(partial, /- 索引：MEMORY\.md ✓（列出 1 篇，未列出 1 篇）/)
+})
+
+test('memory count line ends without a colon', async () => {
+  const brief = json(await call(api(), { url: '/dsh-mounts/api?workspace=workspace-folded' })).brief
+  const line = brief.split('\n').find((item) => item.includes('个文件'))
+  assert.equal(line, '- 共 2 个文件（合并同名 1 个）')
+  assert.doesNotMatch(line, /：$/)
 })
 
 test('memory dates use the local calendar day', async () => {
