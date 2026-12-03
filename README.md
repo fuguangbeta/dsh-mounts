@@ -86,9 +86,11 @@ Expand/collapse, arrows, the custom select menu, and buttons share one 170ms eas
 ```
 
 两图均为示意，数据非实测。空子节展开后显示一行说明，不隐藏。
+记忆库只扫一级目录，不递归子目录；`memory/`、`.dsh/memory/`、`.agents/memory/` 三处并列合并，同名文件保留较新的一份。
 
 *Both figures are illustrative and the data is not measured. An empty sub-section shows an
-explanatory line instead of hiding.*
+explanatory line instead of hiding. Memory scanning is one level deep — sub-directories are not
+recursed — and the three memory directories are merged by file name, keeping the newer copy.*
 
 ### 1.3 栏目与数据来源 · *Groups and Data Sources*
 

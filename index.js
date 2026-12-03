@@ -95,6 +95,35 @@ function fileSize(file) {
   }
 }
 
+/** Human byte size for the brief; the per-file line keeps raw bytes on purpose. */
+function formatSize(bytes) {
+  const size = Number(bytes) || 0
+  if (size < 1024) return size + ' B'
+  if (size < 1024 * 1024) return (size / 1024).toFixed(1) + ' KB'
+  return (size / 1024 / 1024).toFixed(1) + ' MB'
+}
+
+/**
+ * The memory index (MEMORY.md) as the brief reports it: how many listed names
+ * are real memory files, and how many real files the index forgets.
+ */
+function memoryIndexInfo(entry) {
+  const dirs = (entry.memory && entry.memory.dirs) || []
+  const files = (entry.memory && entry.memory.files) || []
+  const actual = new Set(files.map((file) => file.name).filter((name) => name && name !== 'MEMORY.md'))
+  for (const dir of dirs) {
+    const file = path.join(dir, 'MEMORY.md')
+    if (!isFile(file)) continue
+    const listed = new Set()
+    const text = readText(file) || ''
+    for (const match of text.matchAll(/([\w\-.]+\.md)/g)) listed.add(match[1])
+    let covered = 0
+    for (const name of actual) if (listed.has(name)) covered += 1
+    return { covered, missing: actual.size - covered }
+  }
+  return null
+}
+
 function fileMtime(file) {
   try {
     return statSync(file).mtime.toISOString()
@@ -659,6 +688,21 @@ function buildBrief(entry, context) {
     lines.push(
       '- 共 ' + entry.memory.count + ' 个文件' + (entry.memory.folded ? '（合并同名 ' + entry.memory.folded + ' 个）' : '') + '：',
     )
+    const index = memoryIndexInfo(entry)
+    if (index) {
+      lines.push(
+        '- 索引：MEMORY.md ✓（列出 ' +
+          index.covered +
+          ' 篇' +
+          (index.missing > 0 ? '，索引未列出 ' + index.missing + ' 篇' : '') +
+          '）',
+      )
+    } else {
+      lines.push('- 索引：未发现')
+    }
+    const totalBytes = entry.memory.files.reduce((sum, file) => sum + (Number(file.bytes) || 0), 0)
+    const maxBytes = entry.memory.files.reduce((max, file) => Math.max(max, Number(file.bytes) || 0), 0)
+    lines.push('- 共 ' + formatSize(totalBytes) + '｜最大 ' + formatSize(maxBytes))
     const shown = entry.memory.files.slice(0, 20)
     for (const file of shown) {
       const large = file.bytes >= 64 * 1024 ? '，' + file.bytes + ' B' : ''
@@ -935,7 +979,14 @@ function effectiveSection(effective, scopeLabel) {
       ' / 用户 ' +
       user +
       '）' +
-      (effective.shadowed.length ? '；另有被遮蔽 ' + effective.shadowed.length + '（不计入）' : ''),
+      (effective.shadowed.length
+        ? '；另有被遮蔽 ' +
+          effective.shadowed.length +
+          '（' +
+          effective.shadowed.slice(0, 3).join('、') +
+          (effective.shadowed.length > 3 ? ' 等' : '') +
+          '，不计入）'
+        : ''),
   )
   let toolLine = '- 工具：' + effective.tools.total + ' 个；MCP 工具 ' + effective.tools.mcp
   if (effective.tools.servers.length) {

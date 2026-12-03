@@ -56,6 +56,17 @@ const wsSkillsOnly = path.join(root, 'workspace-skills-only')
 write(path.join(wsSkillsOnly, '.dsh', 'skills', 'demo', 'SKILL.md'), '# Demo\n')
 const wsSilent = path.join(root, 'workspace-silent')
 mkdirSync(wsSilent, { recursive: true })
+const wsNested = path.join(root, 'workspace-nested')
+write(path.join(wsNested, 'memory', 'note.md'), '# Note\n')
+write(path.join(wsNested, 'memory', 'archive', 'deep.md'), '# Deep\n')
+const wsFolded = path.join(root, 'workspace-folded')
+write(path.join(wsFolded, 'memory', 'a.md'), '# A old\n')
+write(path.join(wsFolded, '.dsh', 'memory', 'a.md'), '# A new\n')
+const wsBig = path.join(root, 'workspace-big')
+write(path.join(wsBig, 'memory', 'one.md'), 'x'.repeat(120 * 1024))
+const wsIndexGap = path.join(root, 'workspace-index-gap')
+write(path.join(wsIndexGap, 'memory', 'MEMORY.md'), '# Index\n\n- nothing listed\n')
+write(path.join(wsIndexGap, 'memory', 'other.md'), '# Other\n')
 
 const routes = new Map()
 const listeners = new Map()
@@ -69,6 +80,10 @@ const ctx = {
           { path: wsExternal, updatedAt: '2026-01-01T00:00:00Z' },
           { path: wsMany, updatedAt: '2025-12-31T00:00:00Z' },
           { path: wsBytes, updatedAt: '2025-12-30T00:00:00Z' },
+          { path: wsNested, updatedAt: '2025-12-29T00:00:00Z' },
+          { path: wsFolded, updatedAt: '2025-12-28T00:00:00Z' },
+          { path: wsBig, updatedAt: '2025-12-27T00:00:00Z' },
+          { path: wsIndexGap, updatedAt: '2025-12-26T00:00:00Z' },
         ],
       }
     }
@@ -204,6 +219,36 @@ test('brief marks only large memory files with their byte size', async () => {
   assert.match(data.brief, /- big\.md（\d{4}-\d{2}-\d{2}，71680 B）/)
   assert.match(data.brief, /- small\.md（\d{4}-\d{2}-\d{2}）/)
   assert.doesNotMatch(data.brief, /small\.md（[^）]*B/)
+})
+
+test('memory scan ignores nested subdirectories', async () => {
+  const data = json(await call(api(), { url: '/dsh-mounts/api?workspace=workspace-nested' }))
+  const entry = data.workspaces.find((item) => item.path === wsNested)
+  assert.equal(entry.memory.count, 1)
+  assert.match(data.brief, /- 共 1 个文件/)
+  assert.match(data.brief, /note\.md/)
+  assert.doesNotMatch(data.brief, /deep\.md/)
+})
+
+test('same-name files across memory dirs fold to one entry', async () => {
+  const data = json(await call(api(), { url: '/dsh-mounts/api?workspace=workspace-folded' }))
+  const entry = data.workspaces.find((item) => item.path === wsFolded)
+  assert.equal(entry.memory.count, 2)
+  assert.equal(entry.memory.folded, 1)
+  assert.match(data.brief, /合并同名 1 个/)
+  assert.equal((data.brief.match(/a\.md/g) || []).length, 1)
+})
+
+test('oversized memory file keeps its byte size and feeds the size line', async () => {
+  const data = json(await call(api(), { url: '/dsh-mounts/api?workspace=workspace-big' }))
+  assert.match(data.brief, /- one\.md（\d{4}-\d{2}-\d{2}，122880 B）/)
+  assert.match(data.brief, /- 共 120\.0 KB｜最大 120\.0 KB/)
+})
+
+test('brief reports index entries the index does not list', async () => {
+  const data = json(await call(api(), { url: '/dsh-mounts/api?workspace=workspace-index-gap' }))
+  assert.match(data.brief, /索引未列出 1 篇/)
+  assert.doesNotMatch(data.brief, /索引：未发现/)
 })
 
 test('memory dates use the local calendar day', async () => {
