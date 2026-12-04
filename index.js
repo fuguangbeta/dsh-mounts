@@ -669,26 +669,32 @@ export function nextStepFromHandoff(text) {
     if (!raw) continue
     if (/^#{1,6}\s/.test(raw)) break
     if (/^[-*_]{3,}$/.test(raw)) continue
-    const cleaned = raw.replace(/^([-*+]|\d+\.)\s+/, '').trim()
+    const cleaned = raw
+      .replace(/^([-*+]|\d+\.)\s+/, '')
+      .replace(/^\[[ xX]\]\s*/, '')
+      .trim()
     if (cleaned) return capText(cleaned, 80)
   }
   return ''
 }
 
 /** A bounded, agent-readable summary of what this workspace actually mounts. */
-function buildBrief(entry, context) {
+function buildBrief(entry, context, options) {
   const lines = []
   lines.push('# 项目上下文简报')
   lines.push('')
   lines.push('- 工作区：' + entry.name)
   lines.push('- 路径：' + entry.path)
   const workspaceRoot = path.resolve(entry.path)
-  const sessionHits = (context.sessions || []).filter(
-    (item) => item.cwd === workspaceRoot || item.cwd.startsWith(workspaceRoot + path.sep),
-  )
+  const excludeSessionId = options && options.excludeSessionId ? String(options.excludeSessionId) : ''
+  const sessionHits = (context.sessions || []).filter((item) => {
+    if (excludeSessionId && String(item.id || '') === excludeSessionId) return false
+    return item.cwd === workspaceRoot || item.cwd.startsWith(workspaceRoot + path.sep)
+  })
   if (sessionHits.length) {
     const latest = sessionHits.reduce((max, item) => Math.max(max, item.time || 0), 0)
-    lines.push('- 活动会话：' + sessionHits.length + ' 个（最近 ' + handoffAgeText(latest) + '）')
+    const recent = latest > 0 ? '（最近 ' + handoffAgeText(latest) + '）' : ''
+    lines.push('- 活动会话：' + sessionHits.length + ' 个' + recent)
   }
   lines.push('- 生成：' + localDateTime())
   const selectedPreset = context.registry.selectedDefault || context.registry.default || '?'
@@ -1152,7 +1158,7 @@ function workspaceEntries(workspaces) {
   return entries
 }
 
-function scan({ dshHome, profileName, profileDir, cwd, briefPath, workspaces, patchFiles, patchPath, extraSkillRoots, extraPatchFiles, profileInferred, activeSessions }) {
+function scan({ dshHome, profileName, profileDir, cwd, briefPath, workspaces, patchFiles, patchPath, extraSkillRoots, extraPatchFiles, profileInferred, activeSessions, excludeSessionId }) {
   const patch = patchPath || path.join(profileDir, 'cordis.patch.yml')
   const configWarnings = []
   const project = locateProject(cwd)
@@ -1240,7 +1246,7 @@ function scan({ dshHome, profileName, profileDir, cwd, briefPath, workspaces, pa
     globalRules,
     sessions: Array.isArray(activeSessions) ? activeSessions : [],
   }
-  for (const entry of entries) entry.brief = buildBrief(entry, briefContext)
+  for (const entry of entries) entry.brief = buildBrief(entry, briefContext, { excludeSessionId })
   const briefEntry = entries.find((entry) => entry.path === (briefPath || cwd)) || entries[0] || null
 
   return {
@@ -1349,7 +1355,9 @@ export function apply(ctx, config) {
     }
   }
 
-  // Active sessions as counts plus one timestamp: no ids, no titles, nothing kept.
+  // Active sessions as counts plus one timestamp: no titles, nothing kept.
+  // Never put this count into the system prompt: it would freeze one stale
+  // number for the whole life of a session.
   const sessionActivity = () => {
     try {
       const store = ctx.get('sessions')
@@ -1357,7 +1365,11 @@ export function apply(ctx, config) {
       return list
         .map((session) => ({ session, header: session && session.header }))
         .filter(({ header }) => header && typeof header.cwd === 'string' && header.origin !== 'subagent')
-        .map(({ session, header }) => ({ cwd: path.resolve(header.cwd), time: sessionLastEventTime(session, header) }))
+        .map(({ session, header }) => ({
+          id: session.id,
+          cwd: path.resolve(header.cwd),
+          time: sessionLastEventTime(session, header),
+        }))
     } catch {
       return []
     }
@@ -1373,7 +1385,7 @@ export function apply(ctx, config) {
     )
   }
 
-  const buildSnapshot = async (cwd, agent, workspacePath) => {
+  const buildSnapshot = async (cwd, agent, workspacePath, options) => {
     const workspaces = workspacePaths()
     // A session may run in a subdirectory: attribute it to the registered
     // workspace that contains it; an unregistered cwd is inspected as its own.
@@ -1400,6 +1412,7 @@ export function apply(ctx, config) {
       extraPatchFiles,
       profileInferred,
       activeSessions: sessionActivity(),
+      excludeSessionId: options && options.excludeSessionId ? options.excludeSessionId : '',
     })
     try {
       const effectiveAgent = agent || currentAgentFor(ctx, briefPath)
@@ -1679,7 +1692,17 @@ export function apply(ctx, config) {
             } catch {
               agent = null
             }
-            const snapshot = await buildSnapshot(cwd, agent)
+            const snapshot = await buildSnapshot(cwd, agent, undefined, {
+              excludeSessionId: (() => {
+                try {
+                  const store = ctx.get('sessions')
+                  const current = agent && store && typeof store.get === 'function' ? store.get(agent.id) : null
+                  return current && current.id ? current.id : ''
+                } catch {
+                  return ''
+                }
+              })(),
+            })
             return {
               text: snapshot.brief || '# 项目上下文简报\n\n- 工作区：' + cwd + '\n- 未发现记忆库或规则文件。',
               workspace: cwd,

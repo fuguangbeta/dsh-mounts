@@ -87,10 +87,13 @@ Expand/collapse, arrows, the custom select menu, and buttons share one 170ms eas
 
 两图均为示意，数据非实测。空子节展开后显示一行说明，不隐藏。
 记忆库只扫一级目录，不递归子目录；`memory/`、`.dsh/memory/`、`.agents/memory/` 三处并列合并，同名文件保留较新的一份。
+简报里的活动会话是调用那一刻的活会话数，不含当前调用者；它不随窗口开关实时刷新，需要新数字时重新调用。
 
 *Both figures are illustrative and the data is not measured. An empty sub-section shows an
 explanatory line instead of hiding. Memory scanning is one level deep — sub-directories are not
-recursed — and the three memory directories are merged by file name, keeping the newer copy.*
+recursed — and the three memory directories are merged by file name, keeping the newer copy.
+The active-session count in the brief is a snapshot taken at call time and excludes the caller;
+it does not refresh live — call again for a fresh number.*
 
 ### 1.3 栏目与数据来源 · *Groups and Data Sources*
 
@@ -113,12 +116,12 @@ Dots use the selected workspace: with a live session there they use its registry
 工作区 → 项目简报 → 交接 可编辑，保存到 `.dsh-mounts/handoff.md`（≤20 KB）；旧 `.dsh/handoff.md` 仍可读取。
 `project_context` 是只读工具：新会话、接手项目或开工前调用一次即可，不要每轮调用。
 采用交接的项目可在自己的 `AGENTS.local.md` 加一行约定：若 `.dsh-mounts/handoff.md` 存在，开工先读它。
-新会话的开工提示放在系统提示里，只含路径，不含摘要与正文；系统提示注册失败时，才用一条 user 消息兜底（含路径与摘要）。触发条件是工作区有交接、有记忆库或有项目技能，三者都没有则不提示。
+新会话的开工提示放在系统提示里，含路径与交接的下一步一行（≤80 字，取该节首个条目），不含摘要与正文；系统提示注册失败时，才用一条 user 消息兜底（含路径与摘要）。触发条件是工作区有交接、有记忆库或有项目技能，三者都没有则不提示。
 
 The Workspace → Project brief → Handoff row is editable; saves go to `.dsh-mounts/handoff.md` (≤20 KB). A legacy `.dsh/handoff.md` is still read.
 `project_context` is read-only: call it once at the start of a session or when taking over a project; do not call it every turn.
 Projects that adopt handoff can add one line to their own `AGENTS.local.md`: if `.dsh-mounts/handoff.md` exists, read it first.
-The new-session hint lives in the system prompt: path only, no summary and no body. Only when the system prompt cannot be registered does a user-message fallback appear (path + summary). It appears when the workspace has a handoff, a memory library, or project skills; otherwise it stays silent.
+The new-session hint lives in the system prompt: the path plus one next-step line from the handoff (≤80 characters, the first entry of that section), with no summary and no body. Only when the system prompt cannot be registered does a user-message fallback appear (path + summary). It appears when the workspace has a handoff, a memory library, or project skills; otherwise it stays silent.
 
 ---
 
@@ -185,7 +188,7 @@ so the module is imported again.
 - `/api` 只接受 GET 与 HEAD，其余返回 405；`/handoff` 只接受 POST。响应带 `Cache-Control: no-store`。
 - 可选 `workspace` 查询参数（名称或绝对路径）用于选择展示的工作区；只读，不影响其他会话。
 - 不返回记忆正文：记忆库仅 `stat`，技能仅取 frontmatter 的 description；交接只返回路径、mtime 与摘要。
-- 系统提示里的开工提示与兜底 user 消息都只含路径，不含任何文件正文。
+- 开工提示只含路径与交接的下一步一行（≤80 字），兜底 user 消息只含路径与交接摘要；两者都不含任何文件正文。
 
 「打开」不新建端点，使用 DSH 现有的 Session Remote，路径由 Host 侧复核。
 
@@ -198,7 +201,7 @@ so the module is imported again.
 - It accepts an optional `workspace` query parameter (name or absolute path) to select the displayed workspace; read-only, and it does not affect other sessions.
 - It returns no memory body: memory libraries are only `stat`-ed and skills contribute the
   frontmatter description; handoff returns only path, mtime, and a first-line summary.
-- Both the system-prompt hint and the fallback user message contain paths only; no file body is ever included.
+- The system-prompt hint carries the path plus one next-step line from the handoff (≤80 characters); the fallback message carries the path and the handoff summary. Neither includes any file body.
 
 The "Open" action creates no endpoint; it uses DSH's existing Session Remote and the path is
 re-validated on the Host side.

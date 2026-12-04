@@ -103,7 +103,10 @@ const ctx = {
       }
     }
     if (name === 'sessions') {
-      return { list: () => sessionStore }
+      return {
+        list: () => sessionStore,
+        get: (id) => sessionStore.find((item) => item.id === id) || null,
+      }
     }
     if (name === 'skills') {
       return {
@@ -617,6 +620,61 @@ test('nextStepFromHandoff skips blanks and separators, and returns empty without
   assert.equal(nextStepFromHandoff('## 下一步\n\n---\n\n- 做 B\n'), '做 B')
   assert.equal(nextStepFromHandoff('# 交接\n\n## 现场\n- x\n'), '')
   assert.equal(nextStepFromHandoff(''), '')
+})
+
+test('nextStepFromHandoff strips an unchecked checkbox', () => {
+  assert.equal(nextStepFromHandoff('## 待办\n- [ ] 修 A\n'), '修 A')
+})
+
+test('brief excludes the calling session when asked', async () => {
+  const now = Date.now()
+  sessionStore.push(
+    { id: 'me', header: { cwd: ws, createdAt: now, origin: 'user' }, seq: 0 },
+    { id: 'other', header: { cwd: ws, createdAt: now - 60000, origin: 'user' }, seq: 0 },
+  )
+  try {
+    const panel = json(await call(api()))
+    assert.match(panel.brief, /- 活动会话：2 个/)
+    const definition = tools.find((item) => item.name === 'project_context')
+    const output = await definition.execute(
+      {},
+      {
+        agent: { id: 'me', session: { header: { cwd: ws } } },
+        signal: new AbortController().signal,
+      },
+    )
+    assert.match(output.text, /- 活动会话：1 个/)
+  } finally {
+    sessionStore.length = 0
+  }
+})
+
+test('brief hides the session line when only the caller is active', async () => {
+  sessionStore.push({ id: 'me', header: { cwd: ws, createdAt: Date.now(), origin: 'user' }, seq: 0 })
+  try {
+    const definition = tools.find((item) => item.name === 'project_context')
+    const output = await definition.execute(
+      {},
+      {
+        agent: { id: 'me', session: { header: { cwd: ws } } },
+        signal: new AbortController().signal,
+      },
+    )
+    assert.doesNotMatch(output.text, /活动会话/)
+  } finally {
+    sessionStore.length = 0
+  }
+})
+
+test('brief omits the relative time when the session has no timestamp', async () => {
+  sessionStore.push({ id: 'other', header: { cwd: ws, origin: 'user' }, seq: 0 })
+  try {
+    const brief = json(await call(api())).brief
+    assert.match(brief, /- 活动会话：1 个/)
+    assert.doesNotMatch(brief, /（最近 /)
+  } finally {
+    sessionStore.length = 0
+  }
 })
 
 test('agent/created appends the handoff next step to the fallback hint', async () => {
