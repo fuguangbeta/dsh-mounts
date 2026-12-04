@@ -74,9 +74,15 @@ const wsIndexPartial = path.join(root, 'workspace-index-partial')
 write(path.join(wsIndexPartial, 'memory', 'MEMORY.md'), '# Index\n\n- known.md\n')
 write(path.join(wsIndexPartial, 'memory', 'known.md'), '# Known\n')
 write(path.join(wsIndexPartial, 'memory', 'extra.md'), '# Extra\n')
+const wsStep = path.join(root, 'workspace-step')
+write(
+  path.join(wsStep, '.dsh-mounts', 'handoff.md'),
+  '# 交接\n\n> 摘要：现状\n\n## 下一步\n\n---\n\n- 修好登录\n',
+)
 
 const routes = new Map()
 const listeners = new Map()
+const sessionStore = []
 const tools = []
 const ctx = {
   get(name) {
@@ -96,10 +102,12 @@ const ctx = {
         ],
       }
     }
+    if (name === 'sessions') {
+      return { list: () => sessionStore }
+    }
     if (name === 'skills') {
       return {
-        list: async ({ cwd }) => [
-          {
+        list: async ({ cwd }) => [          {
             name: 'demo',
             source: 'project-dsh',
             description: 'demo skill',
@@ -135,7 +143,7 @@ const ctx = {
   },
 }
 
-const { apply, handoffPreview } = await import('../index.js')
+const { apply, handoffPreview, nextStepFromHandoff } = await import('../index.js')
 apply(ctx, {})
 
 function call(handler, { method = 'GET', url = '/dsh-mounts/api', body, headers } = {}) {
@@ -578,4 +586,66 @@ test('handoffPreview caps a long summary at 160 characters', () => {
   const preview = handoffPreview('> 摘要：' + '示'.repeat(200) + '\n')
   assert.equal(preview.length, 160)
   assert.equal(preview, '示'.repeat(159) + '…')
+})
+
+test('brief omits the active session line when there is none', async () => {
+  const data = json(await call(api()))
+  assert.doesNotMatch(data.brief, /活动会话/)
+})
+
+test('brief reports active sessions for the workspace and its subdirectories', async () => {
+  const now = Date.now()
+  sessionStore.push(
+    { header: { cwd: ws, createdAt: now - 5 * 60000, origin: 'user' }, seq: 0 },
+    { header: { cwd: path.join(ws, 'sub'), createdAt: now - 3 * 60000, origin: 'user' }, seq: 0 },
+    { header: { cwd: ws, createdAt: now, origin: 'subagent' }, seq: 0 },
+  )
+  try {
+    const data = json(await call(api()))
+    assert.match(data.brief, /- 活动会话：2 个（最近 \d+ 分钟前）/)
+  } finally {
+    sessionStore.length = 0
+  }
+})
+
+test('nextStepFromHandoff reads the first actionable line', () => {
+  assert.equal(nextStepFromHandoff('# 交接\n\n## 下一步\n\n- 修 A 与 B\n'), '修 A 与 B')
+  assert.equal(nextStepFromHandoff('## Next steps\n1. ship it\n'), 'ship it')
+})
+
+test('nextStepFromHandoff skips blanks and separators, and returns empty without the section', () => {
+  assert.equal(nextStepFromHandoff('## 下一步\n\n---\n\n- 做 B\n'), '做 B')
+  assert.equal(nextStepFromHandoff('# 交接\n\n## 现场\n- x\n'), '')
+  assert.equal(nextStepFromHandoff(''), '')
+})
+
+test('agent/created appends the handoff next step to the fallback hint', async () => {
+  const handler = listeners.get('agent/created')
+  const injected = []
+  const agent = { session: { header: { cwd: wsStep } }, inject: (payload) => injected.push(payload) }
+  await handler({ agent, source: 'startup' })
+  assert.equal(injected.length, 1)
+  assert.match(injected[0].content[0].text, /；下一步：修好登录/)
+  assert.doesNotMatch(injected[0].content[0].text, /下一步：无/)
+})
+
+test('agent/created puts the handoff next step into the system section', async () => {
+  const handler = listeners.get('agent/created')
+  const sections = []
+  const sp = {
+    section: (definition) => {
+      sections.push(definition)
+      return () => {}
+    },
+    getSectionOrder: () => 0,
+  }
+  const agent = {
+    session: { header: { cwd: wsStep } },
+    ctx: { get: () => sp, effect: (fn) => fn() },
+    inject: () => {},
+  }
+  await handler({ agent, source: 'startup' })
+  assert.equal(sections.length, 1)
+  assert.match(sections[0].text, /下一步：修好登录/)
+  assert.doesNotMatch(sections[0].text, /下一步：无/)
 })

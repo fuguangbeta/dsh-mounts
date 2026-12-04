@@ -641,13 +641,36 @@ function workspaceSignal(workspacePath) {
 function systemHintText(signal) {
   if (!signal) return ''
   if (signal.kind === 'handoff') {
-    return '本工作区有交接：' + signal.path + '。开工前先读它，再按其中的下一步行动。'
+    const step = nextStepFromHandoff(signal.handoff && signal.handoff.text)
+    return (
+      '本工作区有交接：' +
+      signal.path +
+      '。' +
+      (step ? '下一步：' + step + '。' : '') +
+      '开工前先读它，再按其中的下一步行动。'
+    )
   }
   if (signal.kind === 'memory') {
     return '本工作区有记忆库：' + signal.path + '（MEMORY.md 为索引）。开工可调 project_context。'
   }
   if (signal.kind === 'skills') {
     return '本工作区有项目技能：' + signal.path + '。开工可调 project_context 查看。'
+  }
+  return ''
+}
+
+/** First actionable line of a handoff's next-step section, or '' when absent. */
+export function nextStepFromHandoff(text) {
+  const lines = String(text || '').split('\n')
+  const start = lines.findIndex((line) => /^#{1,6}\s*(下一步|Next|待办|TODO)/i.test(line.trim()))
+  if (start < 0) return ''
+  for (let index = start + 1; index < lines.length; index += 1) {
+    const raw = lines[index].trim()
+    if (!raw) continue
+    if (/^#{1,6}\s/.test(raw)) break
+    if (/^[-*_]{3,}$/.test(raw)) continue
+    const cleaned = raw.replace(/^([-*+]|\d+\.)\s+/, '').trim()
+    if (cleaned) return capText(cleaned, 80)
   }
   return ''
 }
@@ -659,6 +682,14 @@ function buildBrief(entry, context) {
   lines.push('')
   lines.push('- 工作区：' + entry.name)
   lines.push('- 路径：' + entry.path)
+  const workspaceRoot = path.resolve(entry.path)
+  const sessionHits = (context.sessions || []).filter(
+    (item) => item.cwd === workspaceRoot || item.cwd.startsWith(workspaceRoot + path.sep),
+  )
+  if (sessionHits.length) {
+    const latest = sessionHits.reduce((max, item) => Math.max(max, item.time || 0), 0)
+    lines.push('- 活动会话：' + sessionHits.length + ' 个（最近 ' + handoffAgeText(latest) + '）')
+  }
   lines.push('- 生成：' + localDateTime())
   const selectedPreset = context.registry.selectedDefault || context.registry.default || '?'
   lines.push('')
@@ -802,6 +833,17 @@ function buildBrief(entry, context) {
 /* ---------- effective view (what the current agent actually sees) ---------- */
 
 let effectiveCache = null
+
+/** Latest activity of a session: its last event time, else its creation time. */
+function sessionLastEventTime(session, header) {
+  try {
+    const seq = Number(session.seq || 0)
+    const event = seq > 0 ? session.eventAt(seq - 1) : null
+    return event && typeof event.time === 'number' ? event.time : Number(header.createdAt || 0)
+  } catch {
+    return Number(header.createdAt || 0)
+  }
+}
 
 function sessionOf(agent, sessions) {
   try {
@@ -1110,7 +1152,7 @@ function workspaceEntries(workspaces) {
   return entries
 }
 
-function scan({ dshHome, profileName, profileDir, cwd, briefPath, workspaces, patchFiles, patchPath, extraSkillRoots, extraPatchFiles, profileInferred }) {
+function scan({ dshHome, profileName, profileDir, cwd, briefPath, workspaces, patchFiles, patchPath, extraSkillRoots, extraPatchFiles, profileInferred, activeSessions }) {
   const patch = patchPath || path.join(profileDir, 'cordis.patch.yml')
   const configWarnings = []
   const project = locateProject(cwd)
@@ -1189,7 +1231,15 @@ function scan({ dshHome, profileName, profileDir, cwd, briefPath, workspaces, pa
     sections: globalText ? headings(globalText).slice(0, 12) : [],
   }
   const entries = workspaceEntries(workspaces)
-  const briefContext = { skills, mcp, presets, registry, engines, globalRules }
+  const briefContext = {
+    skills,
+    mcp,
+    presets,
+    registry,
+    engines,
+    globalRules,
+    sessions: Array.isArray(activeSessions) ? activeSessions : [],
+  }
   for (const entry of entries) entry.brief = buildBrief(entry, briefContext)
   const briefEntry = entries.find((entry) => entry.path === (briefPath || cwd)) || entries[0] || null
 
@@ -1263,15 +1313,7 @@ export function apply(ctx, config) {
             header.origin !== 'subagent' &&
             isDirectory(header.cwd),
         )
-      const lastEventTime = ({ session, header }) => {
-        try {
-          const seq = Number(session.seq || 0)
-          const event = seq > 0 ? session.eventAt(seq - 1) : null
-          return event && typeof event.time === 'number' ? event.time : Number(header.createdAt || 0)
-        } catch {
-          return Number(header.createdAt || 0)
-        }
-      }
+      const lastEventTime = ({ session, header }) => sessionLastEventTime(session, header)
       candidates.sort((a, b) => lastEventTime(b) - lastEventTime(a))
       if (candidates.length) return candidates[0].header.cwd
     } catch {
@@ -1302,6 +1344,20 @@ export function apply(ctx, config) {
       return list
         .filter((workspace) => workspace && typeof workspace.path === 'string' && isDirectory(workspace.path))
         .map((workspace) => workspace.path)
+    } catch {
+      return []
+    }
+  }
+
+  // Active sessions as counts plus one timestamp: no ids, no titles, nothing kept.
+  const sessionActivity = () => {
+    try {
+      const store = ctx.get('sessions')
+      const list = store && typeof store.list === 'function' ? store.list() : []
+      return list
+        .map((session) => ({ session, header: session && session.header }))
+        .filter(({ header }) => header && typeof header.cwd === 'string' && header.origin !== 'subagent')
+        .map(({ session, header }) => ({ cwd: path.resolve(header.cwd), time: sessionLastEventTime(session, header) }))
     } catch {
       return []
     }
@@ -1343,6 +1399,7 @@ export function apply(ctx, config) {
       extraSkillRoots,
       extraPatchFiles,
       profileInferred,
+      activeSessions: sessionActivity(),
     })
     try {
       const effectiveAgent = agent || currentAgentFor(ctx, briefPath)
@@ -1527,6 +1584,7 @@ export function apply(ctx, config) {
           const preview = handoff.preview
             ? '；摘要：' + capText(handoff.preview, 80).replace(/[。！？!?]+$/, '')
             : ''
+          const step = nextStepFromHandoff(handoff.text)
           text =
             '[dsh-mounts] ' +
             stale +
@@ -1534,6 +1592,7 @@ export function apply(ctx, config) {
             handoff.path +
             (meta ? '（' + meta + '）' : '') +
             preview +
+            (step ? '；下一步：' + step : '') +
             '。开工前先 read 它；这里只是创建时快照，不是交接正文。'
         } else if (signal.kind === 'memory') {
           text =
