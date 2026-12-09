@@ -822,20 +822,18 @@ function buildBrief(entry, context, options) {
       )
     }
   }
-  lines.push('')
-  lines.push('## 团队（官方 Team）')
   const team = entry.team
-  if (!team) {
-    lines.push('- 无活动会话')
-  } else {
+  const teamTasks = team && Array.isArray(team.tasks) ? team.tasks : []
+  if (team && (team.enabled || teamTasks.length > 0)) {
+    lines.push('')
+    lines.push('## 团队（官方 Team）')
     const shortId = team.sessionId ? String(team.sessionId).slice(0, 8) : '?'
     lines.push('- ' + (team.enabled ? '已开启' : '未开启') + '（会话 ' + shortId + '）')
-    const tasks = Array.isArray(team.tasks) ? team.tasks : []
-    if (tasks.length) {
-      const count = (status) => tasks.filter((task) => task.status === status).length
+    if (teamTasks.length) {
+      const count = (status) => teamTasks.filter((task) => task.status === status).length
       lines.push(
         '- 任务：' +
-          tasks.length +
+          teamTasks.length +
           '（待办 ' +
           count('pending') +
           ' / 进行 ' +
@@ -844,7 +842,7 @@ function buildBrief(entry, context, options) {
           count('completed') +
           '）',
       )
-      for (const task of tasks.slice(0, 5)) {
+      for (const task of teamTasks.slice(0, 5)) {
         const status = { pending: '待办', in_progress: '进行', completed: '完成' }[task.status] || task.status
         lines.push('  - ' + task.subject + '（' + status + '，' + (task.ownerName || '未认领') + '）')
       }

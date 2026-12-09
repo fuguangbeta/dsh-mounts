@@ -218,7 +218,7 @@ re-validated on the Host side.
 | 技能描述最多 1000 字 | 超出部分以省略号结尾 |
 | 工作区取最近更新的一个 | 简报默认如此；`project_context` 工具按当前会话工作目录，面板可在简报里切换 |
 | 简报不落盘 | 每次请求实时生成，只含路径与元数据，不含记忆正文 |
-| 团队状态只读 | 读所在会话日志里的官方 Team 任务板；Team 默认关闭且不写工作区文件，未开启且无任务时不显示该行 |
+| 团队状态只读 | 读所在会话日志里的官方 Team 任务板；Team 默认关闭且不写工作区文件，未开启且无任务时整节不出现。任务板需 DSH ≥ 0.2.2-rc.5，更低版本读不到 Team 事件时团队节不会出现 |
 | 状态点按所选工作区计算 | 有活动会话时按该会话的注册表；无会话时按目录（`skills.list` 不带 scope），MCP 工具状态为灰 |
 | 外部 .mcp.json 不挂载 | 只显示为「外部」，状态点为灰；要挂载请用 `.dsh/mcp.json` |
 | bundle 内置技能由生效数据补入 | 文件扫描看不到 bundle；它们以 `bundled` 来源补入技能列表，行尾同样有状态点 |
@@ -237,7 +237,7 @@ re-validated on the Host side.
 | Skill descriptions are capped at 1000 characters | Longer ones end with an ellipsis |
 | The workspace is the most recently updated one | That is the brief's default; the `project_context` tool uses the current session's cwd, and the panel can switch workspaces |
 | The brief is generated live, never stored | It contains paths and metadata only, no memory bodies |
-| Team state is read-only | It reads the official Team board from that session's log; the Team is off by default and writes no workspace file, and the row is hidden when it is off with no tasks |
+| Team state is read-only | It reads the official Team board from that session's log; the Team is off by default, writes no workspace file, and the whole section disappears while it is off with no tasks. The board needs DSH ≥ 0.2.2-rc.5; on older versions no Team events are readable and the section never appears |
 | The status dots use the selected workspace | With a live session in that workspace they use its registry; without one they use the catalog (`skills.list` without scope), and MCP tool status is gray |
 | External `.mcp.json` is not mounted | It is shown as "External" with a gray dot; use `.dsh/mcp.json` to mount |
 | Bundle-embedded skills are added from the effective data | A file scan cannot see bundles; they join the list with source `bundled` and the same dot |
@@ -296,7 +296,7 @@ dsh-mounts/
 
 | 项 | 要求 |
 |------|------|
-| DSH | >= 0.2.2-rc.5 |
+| DSH | >= 0.2.1-rc.2 |
 | 安装 | Creator 模式（`cordis` preset） |
 | 日常使用 | 不要求 Creator 模式 |
 | 客户端服务 | `remote`、`remote.session`、`connection`、`locale` |
@@ -306,7 +306,7 @@ dsh-mounts/
 
 | Item | Requirement |
 |------|------|
-| DSH | >= 0.2.2-rc.5 |
+| DSH | >= 0.2.1-rc.2 |
 | Installation | Creator mode (the `cordis` preset) |
 | Everyday use | Creator mode not required |
 | Client services | `remote`, `remote.session`, `connection`, `locale` |

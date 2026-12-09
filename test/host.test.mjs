@@ -744,19 +744,40 @@ test('brief drops deleted team tasks', async () => {
   }
 })
 
-test('brief shows no active session when the workspace has none', async () => {
+test('brief omits the team section when the workspace has no session', async () => {
   const data = json(await call(api()))
-  assert.match(data.brief, /## 团队（官方 Team）\n- 无活动会话/)
+  assert.doesNotMatch(data.brief, /团队（官方 Team）/)
   const entry = data.workspaces.find((item) => item.path === ws)
   assert.equal(entry.team, null)
+})
+
+test('brief omits the team section while the team is unused', async () => {
+  sessionStore.push(teamSession('sess-off00001', ws, []))
+  try {
+    const brief = json(await call(api())).brief
+    assert.doesNotMatch(brief, /团队（官方 Team）/)
+  } finally {
+    sessionStore.length = 0
+  }
+})
+
+test('brief shows an enabled team with no tasks', async () => {
+  sessionStore.push(teamSession('sess-on000001', ws, [modeOn]))
+  try {
+    const brief = json(await call(api())).brief
+    assert.match(brief, /## 团队（官方 Team）/)
+    assert.match(brief, /- 已开启（会话 sess-on0）/)
+    assert.match(brief, /- 任务：0/)
+  } finally {
+    sessionStore.length = 0
+  }
 })
 
 test('brief ignores team events a fork inherited', async () => {
   sessionStore.push(teamSession('sess-inherit', ws, [modeOn, teamTask('a', 1, '继承的任务', 'pending')], 2))
   try {
     const brief = json(await call(api())).brief
-    assert.match(brief, /- 未开启（会话 sess-inh）/)
-    assert.match(brief, /- 任务：0/)
+    assert.doesNotMatch(brief, /团队（官方 Team）/)
     assert.doesNotMatch(brief, /继承的任务/)
   } finally {
     sessionStore.length = 0

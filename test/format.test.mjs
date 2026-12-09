@@ -509,3 +509,37 @@ test('panel smoke: a ready workspace opens only the block, not the sections', ()
   assert.match(output, /技能/)
   assert.match(output, /MCP/)
 })
+
+function snapshotWithTeam(team) {
+  const snapshot = { ...readySnapshot(), briefWorkspace: 'alpha' }
+  snapshot.workspaces = snapshot.workspaces.map((entry, index) => (index === 0 ? { ...entry, team } : entry))
+  return snapshot
+}
+
+function mountSelectedWorkspace(team) {
+  const plan = []
+  plan[1] = { workspace: true }
+  plan[2] = {}
+  plan[3] = 'alpha'
+  plan[4] = { status: 'ready', data: snapshotWithTeam(team), error: null }
+  const { page, ReactStub } = mountPanel(null, plan)
+  return renderTree(ReactStub.createElement(page, {}))
+}
+
+test('panel smoke: an enabled team row renders its task', () => {
+  const output = mountSelectedWorkspace({
+    present: true,
+    enabled: true,
+    teamId: 't1',
+    sessionId: 'sess-team',
+    tasks: [{ id: 'a', revision: 1, subject: '写简报', status: 'pending', ownerName: '' }],
+  })
+  assert.match(output, /已开启 · 任务 1/)
+  assert.match(output, /写简报/)
+})
+
+test('panel smoke: no team row without a team', () => {
+  const output = mountSelectedWorkspace(null)
+  assert.doesNotMatch(output, /已开启 · 任务/)
+  assert.doesNotMatch(output, /写简报/)
+})
