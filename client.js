@@ -74,7 +74,8 @@ window.__ModuleLoader__.load({
       'brief.copyFailed': '复制失败',
       'team.none': '未开启',
       'team.enabled': '已开启',
-      'team.status': '状态',
+      'team.members': '成员',
+      'team.leadPlus': 'lead + %s 个子智能体',
       'team.tasks': '任务',
       'team.pending': '待办',
       'team.inProgress': '进行',
@@ -181,7 +182,8 @@ window.__ModuleLoader__.load({
       'brief.copyFailed': 'Copy failed',
       'team.none': 'Off',
       'team.enabled': 'On',
-      'team.status': 'Status',
+      'team.members': 'Members',
+      'team.leadPlus': 'lead + %s subagents',
       'team.tasks': 'Tasks',
       'team.pending': 'Pending',
       'team.inProgress': 'In progress',
@@ -409,6 +411,11 @@ section.dmp-block:nth-of-type(2)::after{animation-delay:60ms;}
       if (status === 'in_progress') return t('team.inProgress')
       if (status === 'pending') return t('team.pending')
       return status || ''
+    }
+
+    function teamMemberText(t, team) {
+      const size = Number(team && team.members ? team.members : 1)
+      return size > 1 ? size + ' · ' + t('team.leadPlus').replace('%s', String(size - 1)) : String(size)
     }
 
     function teamCountText(t, tasks) {
@@ -1401,7 +1408,9 @@ section.dmp-block:nth-of-type(2)::after{animation-delay:60ms;}
             const projectMcp = selectedEntry && Array.isArray(selectedEntry.projectMcp) ? selectedEntry.projectMcp : []
             const team = selectedEntry ? selectedEntry.team : null
             const teamTasks = team && Array.isArray(team.tasks) ? team.tasks : []
-            const teamRowVisible = Boolean(team && (team.enabled || teamTasks.length > 0))
+            const teamRowVisible = Boolean(
+              team && (team.enabled || teamTasks.length > 0 || Number(team.members || 1) > 1),
+            )
             const workspaceItemCount = selectedEntry
               ? (selectedEntry.rules || []).length +
                 ((selectedEntry.memory && selectedEntry.memory.count) || 0) +
@@ -1621,7 +1630,7 @@ section.dmp-block:nth-of-type(2)::after{animation-delay:60ms;}
             const teamDetail = (team) => {
               const tasks = Array.isArray(team.tasks) ? team.tasks : []
               const lines = detailLines([
-                [t('team.status'), team.enabled ? t('team.enabled') : t('team.none')],
+                [t('team.members'), teamMemberText(t, team)],
                 [t('team.tasks'), teamCountText(t, tasks)],
               ])
               for (const task of tasks.slice(0, 5)) {
@@ -1739,6 +1748,10 @@ section.dmp-block:nth-of-type(2)::after{animation-delay:60ms;}
                         name: t('section.team'),
                         secondary:
                           (team.enabled ? t('team.enabled') : t('team.none')) +
+                          ' · ' +
+                          t('team.members') +
+                          ' ' +
+                          Number(team.members || 1) +
                           ' · ' +
                           t('team.tasks') +
                           ' ' +

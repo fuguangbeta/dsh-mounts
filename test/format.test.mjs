@@ -534,12 +534,12 @@ test('panel smoke: an enabled team row renders its task', () => {
     sessionId: 'sess-team',
     tasks: [{ id: 'a', revision: 1, subject: '写简报', status: 'pending', ownerName: '' }],
   })
-  assert.match(output, /已开启 · 任务 1/)
+  assert.match(output, /已开启 · 成员 1 · 任务 1/)
   assert.match(output, /写简报/)
 })
 
 test('panel smoke: no team row without a team', () => {
   const output = mountSelectedWorkspace(null)
-  assert.doesNotMatch(output, /已开启 · 任务/)
+  assert.doesNotMatch(output, /已开启 · 成员/)
   assert.doesNotMatch(output, /写简报/)
 })

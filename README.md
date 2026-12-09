@@ -100,12 +100,12 @@ it does not refresh live — call again for a fresh number.*
 | 根 | 子节 | 来源 |
 |------|------|------|
 | 全局 | 项目简报 / 记忆 / 技能 / MCP | profile 与补丁、`~/.dsh/AGENTS.md`、全局记忆库、全局技能（含 bundle 内置）、profile 补丁 MCP；状态点来自 Host 的 `skills` / `tools` 注册表 |
-| 工作区 | 项目简报 / 记忆 / 技能 / MCP | 当前工作区的规则、`memory` 文件、工作区技能、`.dsh/mcp.json`、团队（官方 Team）与交接 |
+| 工作区 | 项目简报 / 记忆 / 技能 / MCP | 当前工作区的规则、`memory` 文件、工作区技能、`.dsh/mcp.json`、团队（官方 Team，成员含 lead 与其子智能体）与交接 |
 
 | Root | Sub-section | Source |
 |------|------|------|
 | Global | Project brief / Memory / Skills / MCP | profile and patch, `~/.dsh/AGENTS.md`, global memory libraries, global skills (including bundle-embedded), profile-patch MCP; dots come from the Host `skills` / `tools` registries |
-| Workspace | Project brief / Memory / Skills / MCP | The selected workspace's rules, `memory` files, workspace skills, `.dsh/mcp.json`, the official Team board and last handoff |
+| Workspace | Project brief / Memory / Skills / MCP | The selected workspace's rules, `memory` files, workspace skills, `.dsh/mcp.json`, the official Team board (members include the lead and its subagents) and last handoff |
 
 工作区 MCP 读 `<ws>/.dsh/mcp.json`；`<ws>/.mcp.json` 只作为外部配置显示，DSH 不挂载，状态点为灰。
 状态点按所选工作区计算：有该工作区的活动会话时用会话注册表，否则用目录（MCP 工具状态为灰）。

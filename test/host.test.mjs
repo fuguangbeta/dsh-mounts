@@ -146,7 +146,7 @@ const ctx = {
   },
 }
 
-const { apply, handoffPreview, nextStepFromHandoff } = await import('../index.js')
+const { apply, handoffPreview, nextStepFromHandoff, teamMembers } = await import('../index.js')
 apply(ctx, {})
 
 function call(handler, { method = 'GET', url = '/dsh-mounts/api', body, headers } = {}) {
@@ -693,6 +693,16 @@ const teamTask = (id, revision, subject, status, ownerName) => ({
   data: { teamId: 't1', task: { id, revision, subject, status, ownerName } },
 })
 
+function subSession(id, parent) {
+  return {
+    id,
+    header: { cwd: ws, createdAt: Date.now() - 500, origin: 'subagent', parentSession: parent },
+    seq: 0,
+    inheritedEventCount: 0,
+    eventAt: () => null,
+  }
+}
+
 test('brief reads the official team board from the session log', async () => {
   sessionStore.push(
     teamSession('sess-abc123', ws, [
@@ -782,6 +792,63 @@ test('brief ignores team events a fork inherited', async () => {
   } finally {
     sessionStore.length = 0
   }
+})
+
+test('brief counts subagents as team members', async () => {
+  sessionStore.push(
+    teamSession('lead-0000001', ws, [modeOn]),
+    subSession('sub-a', 'lead-0000001'),
+    subSession('sub-b', 'lead-0000001'),
+    subSession('sub-c', 'sub-a'),
+  )
+  try {
+    const data = json(await call(api()))
+    assert.match(data.brief, /- 成员：4（lead \+ 3 个子智能体）/)
+    const entry = data.workspaces.find((item) => item.path === ws)
+    assert.equal(entry.team.members, 4)
+    assert.equal(entry.team.descendants, 3)
+    assert.equal(entry.team.depth, 2)
+  } finally {
+    sessionStore.length = 0
+  }
+})
+
+test('brief shows a lone lead and hides an unused team', async () => {
+  sessionStore.push(teamSession('lead-only001', ws, [modeOn]))
+  try {
+    const brief = json(await call(api())).brief
+    assert.match(brief, /- 成员：1/)
+    assert.doesNotMatch(brief, /lead \+ /)
+  } finally {
+    sessionStore.length = 0
+  }
+  sessionStore.push(teamSession('lead-off-001', ws, []))
+  try {
+    const brief = json(await call(api())).brief
+    assert.doesNotMatch(brief, /团队（官方 Team）/)
+  } finally {
+    sessionStore.length = 0
+  }
+})
+
+test('brief ignores subagents that hang off another root', async () => {
+  sessionStore.push(teamSession('lead-x000001', ws, [modeOn]), subSession('sub-other', 'ghost-root'))
+  try {
+    const brief = json(await call(api())).brief
+    assert.match(brief, /- 成员：1/)
+  } finally {
+    sessionStore.length = 0
+  }
+})
+
+test('teamMembers survives a parent cycle', () => {
+  const node = (id, parent) => ({ id, header: { parentSession: parent } })
+  assert.deepEqual(teamMembers([node('a'), node('b', 'a'), node('c', 'a'), node('d', 'b')], 'a'), {
+    descendants: 3,
+    depth: 2,
+  })
+  assert.deepEqual(teamMembers([node('a', 'b'), node('b', 'a')], 'a'), { descendants: 1, depth: 1 })
+  assert.deepEqual(teamMembers([node('x', 'ghost')], 'a'), { descendants: 0, depth: 0 })
 })
 
 test('agent/created appends the handoff next step to the fallback hint', async () => {

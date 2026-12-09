@@ -706,6 +706,45 @@ export function nextStepFromHandoff(text) {
   return ''
 }
 
+/**
+ * Subagents below one root session, walked through `header.parentSession`.
+ * A child whose parent is not in the list belongs to no root, and a parent
+ * cycle must not trap the walk.
+ */
+export function teamMembers(sessions, rootId) {
+  const list = Array.isArray(sessions) ? sessions : []
+  const root = String(rootId || '')
+  if (!root) return { descendants: 0, depth: 0 }
+  const children = new Map()
+  for (const session of list) {
+    const header = session && session.header
+    const parent = header && header.parentSession ? String(header.parentSession) : ''
+    const id = session && session.id ? String(session.id) : ''
+    if (!parent || !id) continue
+    const bucket = children.get(parent) || []
+    bucket.push(id)
+    children.set(parent, bucket)
+  }
+  const visited = new Set([root])
+  let descendants = 0
+  let depth = 0
+  let frontier = [root]
+  while (frontier.length) {
+    const next = []
+    for (const current of frontier) {
+      for (const child of children.get(current) || []) {
+        if (visited.has(child)) continue
+        visited.add(child)
+        descendants += 1
+        next.push(child)
+      }
+    }
+    if (next.length) depth += 1
+    frontier = next
+  }
+  return { descendants, depth }
+}
+
 /** A bounded, agent-readable summary of what this workspace actually mounts. */
 function buildBrief(entry, context, options) {
   const lines = []
@@ -824,11 +863,15 @@ function buildBrief(entry, context, options) {
   }
   const team = entry.team
   const teamTasks = team && Array.isArray(team.tasks) ? team.tasks : []
-  if (team && (team.enabled || teamTasks.length > 0)) {
+  const teamSize = team ? Number(team.members || 1) : 0
+  if (team && (team.enabled || teamTasks.length > 0 || teamSize > 1)) {
     lines.push('')
     lines.push('## 团队（官方 Team）')
     const shortId = team.sessionId ? String(team.sessionId).slice(0, 8) : '?'
     lines.push('- ' + (team.enabled ? '已开启' : '未开启') + '（会话 ' + shortId + '）')
+    lines.push(
+      '- 成员：' + teamSize + (teamSize > 1 ? '（lead + ' + (teamSize - 1) + ' 个子智能体）' : ''),
+    )
     if (teamTasks.length) {
       const count = (status) => teamTasks.filter((task) => task.status === status).length
       lines.push(
@@ -1201,7 +1244,7 @@ function workspaceEntries(workspaces) {
   return entries
 }
 
-function scan({ dshHome, profileName, profileDir, cwd, briefPath, workspaces, patchFiles, patchPath, extraSkillRoots, extraPatchFiles, profileInferred, activeSessions, excludeSessionId, teamSessions }) {
+function scan({ dshHome, profileName, profileDir, cwd, briefPath, workspaces, patchFiles, patchPath, extraSkillRoots, extraPatchFiles, profileInferred, activeSessions, excludeSessionId, teamSessions, sessionList }) {
   const patch = patchPath || path.join(profileDir, 'cordis.patch.yml')
   const configWarnings = []
   const project = locateProject(cwd)
@@ -1291,7 +1334,18 @@ function scan({ dshHome, profileName, profileDir, cwd, briefPath, workspaces, pa
   for (const entry of entries) {
     const rootSession = rootSessionFor(entry.path)
     const board = rootSession ? readTeamBoard(rootSession.session) : null
-    entry.team = board ? { ...board, sessionId: rootSession.session.id || '' } : null
+    if (!board) {
+      entry.team = null
+      continue
+    }
+    const family = teamMembers(sessionList, rootSession.session.id)
+    entry.team = {
+      ...board,
+      sessionId: rootSession.session.id || '',
+      descendants: family.descendants,
+      depth: family.depth,
+      members: 1 + family.descendants,
+    }
   }
   const briefContext = {
     skills,
@@ -1449,6 +1503,17 @@ export function apply(ctx, config) {
     }
   }
 
+  // Every session, subagents included: the member tree is walked from the root.
+  const allSessions = () => {
+    try {
+      const store = ctx.get('sessions')
+      const list = store && typeof store.list === 'function' ? store.list() : []
+      return Array.isArray(list) ? list : []
+    } catch {
+      return []
+    }
+  }
+
   const resolveWorkspace = (value) => {
     if (!value) return ''
     if (path.isAbsolute(value) && isDirectory(value)) return path.resolve(value)
@@ -1488,6 +1553,7 @@ export function apply(ctx, config) {
       activeSessions: sessionActivity(),
       excludeSessionId: options && options.excludeSessionId ? options.excludeSessionId : '',
       teamSessions: teamSessions(),
+      sessionList: allSessions(),
     })
     try {
       const effectiveAgent = agent || currentAgentFor(ctx, briefPath)
