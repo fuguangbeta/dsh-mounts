@@ -19,7 +19,7 @@ dsh-mounts 是以只读为主的侧栏面板，将当前 profile 归为全局 / 
 DSH 不读取该目录；DSH 自动注入的内容为各工作区的 `AGENTS.md` 与 `AGENTS.local.md`，归入各工作区的「记忆 → 规则」。
 
 面板不读取记忆正文。记忆库仅取 `stat` 元数据，技能仅取 frontmatter 的 description；
-团队只读 `team.json` 的成员/任务摘要；交接读取摘要，保存时写完整文本。
+团队读所在会话日志里的官方 Team 任务板（会话级、默认关闭，不写任何工作区文件）；交接读取摘要，保存时写完整文本。
 查看正文使用每行的「打开」，交由系统默认程序处理；该操作使用 DSH 内置的 Session Remote，
 不可用时降级为「复制路径」。除显式保存交接外，面板不修改文件，也不提供任何设置项。
 
@@ -38,8 +38,8 @@ discovers fixed directories globally (`~/.dsh/memory`, `.engramory-memory`, `mem
 inside each workspace (`<ws>/memory`, `.dsh/memory`, `.agents/memory`); an explanatory line is shown when none yields a library;
 DSH does not read it, and what DSH injects are the `AGENTS.md` and `AGENTS.local.md` files
 of each workspace, reported under Memory → Rules. Memory bodies are never read: libraries are
-only `stat`-ed, skills contribute the frontmatter description, team state is a member/task
-summary from `team.json`, and a handoff contributes its summary; the panel can save the full handoff text. Reading a file
+only `stat`-ed, skills contribute the frontmatter description, team state comes from the official
+Team board in that session's log (session-scoped, off by default, and no workspace file is written), and a handoff contributes its summary; the panel can save the full handoff text. Reading a file
 is delegated to the system default application through DSH's Session Remote, with a copy-path fallback.
 The panel does not modify any file except an explicit handoff save, and offers no settings.
 
@@ -100,12 +100,12 @@ it does not refresh live — call again for a fresh number.*
 | 根 | 子节 | 来源 |
 |------|------|------|
 | 全局 | 项目简报 / 记忆 / 技能 / MCP | profile 与补丁、`~/.dsh/AGENTS.md`、全局记忆库、全局技能（含 bundle 内置）、profile 补丁 MCP；状态点来自 Host 的 `skills` / `tools` 注册表 |
-| 工作区 | 项目简报 / 记忆 / 技能 / MCP | 当前工作区的规则、`memory` 文件、工作区技能、`.dsh/mcp.json`、团队与交接 |
+| 工作区 | 项目简报 / 记忆 / 技能 / MCP | 当前工作区的规则、`memory` 文件、工作区技能、`.dsh/mcp.json`、团队（官方 Team）与交接 |
 
 | Root | Sub-section | Source |
 |------|------|------|
 | Global | Project brief / Memory / Skills / MCP | profile and patch, `~/.dsh/AGENTS.md`, global memory libraries, global skills (including bundle-embedded), profile-patch MCP; dots come from the Host `skills` / `tools` registries |
-| Workspace | Project brief / Memory / Skills / MCP | The selected workspace's rules, `memory` files, workspace skills, `.dsh/mcp.json`, team state and last handoff |
+| Workspace | Project brief / Memory / Skills / MCP | The selected workspace's rules, `memory` files, workspace skills, `.dsh/mcp.json`, the official Team board and last handoff |
 
 工作区 MCP 读 `<ws>/.dsh/mcp.json`；`<ws>/.mcp.json` 只作为外部配置显示，DSH 不挂载，状态点为灰。
 状态点按所选工作区计算：有该工作区的活动会话时用会话注册表，否则用目录（MCP 工具状态为灰）。
@@ -218,7 +218,7 @@ re-validated on the Host side.
 | 技能描述最多 1000 字 | 超出部分以省略号结尾 |
 | 工作区取最近更新的一个 | 简报默认如此；`project_context` 工具按当前会话工作目录，面板可在简报里切换 |
 | 简报不落盘 | 每次请求实时生成，只含路径与元数据，不含记忆正文 |
-| 团队状态只读 | 只读 dsh-agent-teams 的 `team.json`；该插件改格式时可能只显示成员/任务数 |
+| 团队状态只读 | 读所在会话日志里的官方 Team 任务板；Team 默认关闭且不写工作区文件，未开启且无任务时不显示该行 |
 | 状态点按所选工作区计算 | 有活动会话时按该会话的注册表；无会话时按目录（`skills.list` 不带 scope），MCP 工具状态为灰 |
 | 外部 .mcp.json 不挂载 | 只显示为「外部」，状态点为灰；要挂载请用 `.dsh/mcp.json` |
 | bundle 内置技能由生效数据补入 | 文件扫描看不到 bundle；它们以 `bundled` 来源补入技能列表，行尾同样有状态点 |
@@ -237,7 +237,7 @@ re-validated on the Host side.
 | Skill descriptions are capped at 1000 characters | Longer ones end with an ellipsis |
 | The workspace is the most recently updated one | That is the brief's default; the `project_context` tool uses the current session's cwd, and the panel can switch workspaces |
 | The brief is generated live, never stored | It contains paths and metadata only, no memory bodies |
-| Team state is read-only | It reads dsh-agent-teams' `team.json`; a format change may reduce it to counts |
+| Team state is read-only | It reads the official Team board from that session's log; the Team is off by default and writes no workspace file, and the row is hidden when it is off with no tasks |
 | The status dots use the selected workspace | With a live session in that workspace they use its registry; without one they use the catalog (`skills.list` without scope), and MCP tool status is gray |
 | External `.mcp.json` is not mounted | It is shown as "External" with a gray dot; use `.dsh/mcp.json` to mount |
 | Bundle-embedded skills are added from the effective data | A file scan cannot see bundles; they join the list with source `bundled` and the same dot |
@@ -296,7 +296,7 @@ dsh-mounts/
 
 | 项 | 要求 |
 |------|------|
-| DSH | >= 0.2.1-rc.2 |
+| DSH | >= 0.2.2-rc.5 |
 | 安装 | Creator 模式（`cordis` preset） |
 | 日常使用 | 不要求 Creator 模式 |
 | 客户端服务 | `remote`、`remote.session`、`connection`、`locale` |
@@ -306,7 +306,7 @@ dsh-mounts/
 
 | Item | Requirement |
 |------|------|
-| DSH | >= 0.2.1-rc.2 |
+| DSH | >= 0.2.2-rc.5 |
 | Installation | Creator mode (the `cordis` preset) |
 | Everyday use | Creator mode not required |
 | Client services | `remote`, `remote.session`, `connection`, `locale` |

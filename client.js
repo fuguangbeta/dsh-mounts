@@ -72,11 +72,14 @@ window.__ModuleLoader__.load({
       'handoff.templateNext': '下一步',
       'brief.copied': '已复制',
       'brief.copyFailed': '复制失败',
-      'team.none': '未检测到',
-      'team.members': '成员',
+      'team.none': '未开启',
+      'team.enabled': '已开启',
+      'team.status': '状态',
       'team.tasks': '任务',
-      'team.unparsed': 'team.json 无法解析',
-      'team.count': '成员 %s · 任务 %s',
+      'team.pending': '待办',
+      'team.inProgress': '进行',
+      'team.completed': '完成',
+      'team.unassigned': '未认领',
       'mcp.projectEmpty': '本项目未配置 MCP',
       'mcp.external': '外部',
       'mcp.active': '生效',
@@ -176,11 +179,14 @@ window.__ModuleLoader__.load({
       'handoff.templateNext': 'Next step',
       'brief.copied': 'Copied',
       'brief.copyFailed': 'Copy failed',
-      'team.none': 'Not detected',
-      'team.members': 'Members',
+      'team.none': 'Off',
+      'team.enabled': 'On',
+      'team.status': 'Status',
       'team.tasks': 'Tasks',
-      'team.unparsed': 'team.json is not parseable',
-      'team.count': '%s members · %s tasks',
+      'team.pending': 'Pending',
+      'team.inProgress': 'In progress',
+      'team.completed': 'Done',
+      'team.unassigned': 'Unassigned',
       'mcp.projectEmpty': 'No project-level MCP configured',
       'mcp.external': 'External',
       'mcp.active': 'active',
@@ -396,6 +402,33 @@ section.dmp-block:nth-of-type(2)::after{animation-delay:60ms;}
     function mcpCountText(configured, active, t) {
       const label = typeof t === 'function' ? t : (key) => ZN[key] || key
       return label('mcp.configured') + ' ' + configured + ' · ' + label('mcp.active') + ' ' + (active === null ? '—' : active)
+    }
+
+    function teamStatusText(t, status) {
+      if (status === 'completed') return t('team.completed')
+      if (status === 'in_progress') return t('team.inProgress')
+      if (status === 'pending') return t('team.pending')
+      return status || ''
+    }
+
+    function teamCountText(t, tasks) {
+      if (!tasks.length) return '0'
+      const count = (status) => tasks.filter((task) => task.status === status).length
+      return (
+        tasks.length +
+        ' · ' +
+        t('team.pending') +
+        ' ' +
+        count('pending') +
+        ' / ' +
+        t('team.inProgress') +
+        ' ' +
+        count('in_progress') +
+        ' / ' +
+        t('team.completed') +
+        ' ' +
+        count('completed')
+      )
     }
 
     function handoffTemplate(dateText, t) {
@@ -1366,13 +1399,16 @@ section.dmp-block:nth-of-type(2)::after{animation-delay:60ms;}
                 : { count: 0, files: [] }
             const globalMcp = servers
             const projectMcp = selectedEntry && Array.isArray(selectedEntry.projectMcp) ? selectedEntry.projectMcp : []
+            const team = selectedEntry ? selectedEntry.team : null
+            const teamTasks = team && Array.isArray(team.tasks) ? team.tasks : []
+            const teamRowVisible = Boolean(team && (team.enabled || teamTasks.length > 0))
             const workspaceItemCount = selectedEntry
               ? (selectedEntry.rules || []).length +
                 ((selectedEntry.memory && selectedEntry.memory.count) || 0) +
                 workspaceSkills.length +
                 projectMcp.length +
                 (selectedEntry.handoff ? 1 : 0) +
-                (selectedEntry.team ? 1 : 0)
+                (teamRowVisible ? 1 : 0)
               : 0
 
             const dot = (on, label) =>
@@ -1583,29 +1619,27 @@ section.dmp-block:nth-of-type(2)::after{animation-delay:60ms;}
             ]
 
             const teamDetail = (team) => {
-              if (team.unknown) {
-                return [h('div', { className: 'dmp-detail-line', key: 'team-unknown' }, t('team.unparsed'))]
+              const tasks = Array.isArray(team.tasks) ? team.tasks : []
+              const lines = detailLines([
+                [t('team.status'), team.enabled ? t('team.enabled') : t('team.none')],
+                [t('team.tasks'), teamCountText(t, tasks)],
+              ])
+              for (const task of tasks.slice(0, 5)) {
+                lines.push(
+                  h(
+                    'div',
+                    { className: 'dmp-detail-line', key: 'team-task-' + task.id },
+                    h(
+                      'span',
+                      { className: 'dmp-detail-value' },
+                      [task.subject, teamStatusText(t, task.status), task.ownerName || t('team.unassigned')]
+                        .filter(Boolean)
+                        .join(' · '),
+                    ),
+                  ),
+                )
               }
-              const members = (team.members || [])
-                .map((member) => [member.name, member.role, member.status].filter(Boolean).join(' · '))
-                .join('、')
-              const tasks = (team.tasks || [])
-                .map((task) => [task.subject, task.status, task.assignee].filter(Boolean).join(' · '))
-                .join('、')
-              return [
-                h(
-                  'div',
-                  { className: 'dmp-detail-line', key: 'team-members' },
-                  h('span', { className: 'dmp-detail-label' }, t('team.members')),
-                  h('span', { className: 'dmp-detail-value' }, members || '—'),
-                ),
-                h(
-                  'div',
-                  { className: 'dmp-detail-line', key: 'team-tasks' },
-                  h('span', { className: 'dmp-detail-label' }, t('team.tasks')),
-                  h('span', { className: 'dmp-detail-value' }, tasks || '—'),
-                ),
-              ]
+              return lines
             }
 
             const wsBriefRows = selectedEntry
@@ -1697,30 +1731,25 @@ section.dmp-block:nth-of-type(2)::after{animation-delay:60ms;}
                         ),
                       )
                     : null,
-                  selectedEntry.team
+                  teamRowVisible
                     ? h(Row, {
                         key: 'w-team',
                         id: 'team',
                         style: staggerStyle(5),
                         name: t('section.team'),
-                        secondary: selectedEntry.team.unknown
-                          ? t('team.unparsed')
-                          : String(t('team.count'))
-                              .replace('%s', String(selectedEntry.team.members.length))
-                              .replace('%s', String(selectedEntry.team.tasks.length)),
+                        secondary:
+                          (team.enabled ? t('team.enabled') : t('team.none')) +
+                          ' · ' +
+                          t('team.tasks') +
+                          ' ' +
+                          teamTasks.length,
                         expandable: true,
                         depth: 2,
                         open: Boolean(openRows.team),
                         onToggle: () => toggleRow('team'),
-                        detail: teamDetail(selectedEntry.team),
+                        detail: teamDetail(team),
                       })
-                    : h(Row, {
-                        key: 'w-team',
-                        style: staggerStyle(5),
-                        name: t('section.team'),
-                        secondary: t('team.none'),
-                        depth: 2,
-                      }),
+                    : null,
                 ]
               : []
 

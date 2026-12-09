@@ -478,7 +478,6 @@ const KNOWN_ENGINES = [
   { id: 'mnemon', label: 'dsh-mnemon', packages: ['dsh-mnemon'] },
   { id: 'mneme', label: 'dsh-mneme', packages: ['@modusensus/dsh-mneme'] },
   { id: 'engramory', label: 'engramory', packages: ['dsh-engramory'] },
-  { id: 'agent-teams', label: 'dsh-agent-teams', packages: ['@nanmicoder/dsh-agent-teams', 'dsh-agent-teams'] },
   { id: 'context-doctor', label: 'Context Doctor', packages: ['dsh-context-doctor'] },
 ]
 
@@ -495,27 +494,56 @@ function installedEngines(profileDir) {
   }))
 }
 
-/** Read a `.agent-teams/team.json` if the collaboration plugin wrote one. */
-function readTeamState(workspacePath) {
-  const dir = path.join(workspacePath, '.agent-teams')
-  if (!isDirectory(dir)) return null
-  const data = readJson(path.join(dir, 'team.json'))
-  if (!data) return { present: true, unknown: true, members: [], tasks: [] }
-  const members = Array.isArray(data.members)
-    ? data.members.slice(0, 20).map((member) => ({
-        name: String((member && (member.name || member.id)) || '?'),
-        role: String((member && member.role) || ''),
-        status: String((member && (member.status || member.state)) || ''),
-      }))
-    : []
-  const tasks = Array.isArray(data.tasks)
-    ? data.tasks.slice(0, 50).map((task) => ({
-        subject: String((task && (task.subject || task.title || task.id)) || '?'),
-        status: String((task && task.status) || ''),
-        assignee: String((task && (task.assignee || task.owner)) || ''),
-      }))
-    : []
-  return { present: true, status: String(data.status || ''), members, tasks }
+/**
+ * Fold the official Team task board out of a session's own events. Events a
+ * fork inherited are not this session's own, so they start at
+ * `inheritedEventCount`. Nothing here may throw.
+ */
+function readTeamBoard(session) {
+  try {
+    if (!session || typeof session.eventAt !== 'function') return null
+    const seq = Number(session.seq || 0)
+    const inherited = Number(session.inheritedEventCount || 0)
+    let seen = false
+    let enabled = false
+    let teamId = ''
+    const latest = new Map()
+    for (let index = Number.isFinite(inherited) ? inherited : 0; index < seq; index += 1) {
+      const event = session.eventAt(index)
+      if (!event) continue
+      const type = String(event.type || '')
+      const data = event.data || {}
+      if (data.teamId) teamId = String(data.teamId)
+      if (type === 'team/mode') {
+        seen = true
+        enabled = Boolean(data.enabled)
+        continue
+      }
+      if (type !== 'team/task') continue
+      const task = data.task
+      if (!task || !task.id) continue
+      seen = true
+      const key = String(data.teamId || '') + ':' + String(task.id)
+      const revision = Number(task.revision || 0)
+      const previous = latest.get(key)
+      if (previous && Number(previous.revision || 0) >= revision) continue
+      latest.set(key, {
+        id: String(task.id),
+        revision,
+        subject: String(task.subject || task.id),
+        status: String(task.status || ''),
+        ownerName: String(task.ownerName || ''),
+      })
+    }
+    return {
+      present: seen,
+      enabled,
+      teamId,
+      tasks: [...latest.values()].filter((task) => task.status !== 'deleted'),
+    }
+  } catch {
+    return null
+  }
 }
 
 /** A small, explicit handoff note lives at `<workspace>/.dsh-mounts/handoff.md`. */
@@ -794,16 +822,34 @@ function buildBrief(entry, context, options) {
       )
     }
   }
-  if (entry.team) {
-    lines.push('')
-    lines.push('## 团队（dsh-agent-teams）')
-    if (entry.team.unknown) {
-      lines.push('- 检测到 `.agent-teams/`，但未找到可解析的 `team.json`')
-    } else {
-      lines.push('- 成员：' + entry.team.members.length + '；任务：' + entry.team.tasks.length)
-      for (const member of entry.team.members.slice(0, 8)) {
-        lines.push('  - ' + member.name + (member.role ? '（' + member.role + '）' : '') + (member.status ? ' · ' + member.status : ''))
+  lines.push('')
+  lines.push('## 团队（官方 Team）')
+  const team = entry.team
+  if (!team) {
+    lines.push('- 无活动会话')
+  } else {
+    const shortId = team.sessionId ? String(team.sessionId).slice(0, 8) : '?'
+    lines.push('- ' + (team.enabled ? '已开启' : '未开启') + '（会话 ' + shortId + '）')
+    const tasks = Array.isArray(team.tasks) ? team.tasks : []
+    if (tasks.length) {
+      const count = (status) => tasks.filter((task) => task.status === status).length
+      lines.push(
+        '- 任务：' +
+          tasks.length +
+          '（待办 ' +
+          count('pending') +
+          ' / 进行 ' +
+          count('in_progress') +
+          ' / 完成 ' +
+          count('completed') +
+          '）',
+      )
+      for (const task of tasks.slice(0, 5)) {
+        const status = { pending: '待办', in_progress: '进行', completed: '完成' }[task.status] || task.status
+        lines.push('  - ' + task.subject + '（' + status + '，' + (task.ownerName || '未认领') + '）')
       }
+    } else {
+      lines.push('- 任务：0')
     }
   }
   lines.push('')
@@ -1143,7 +1189,6 @@ function workspaceEntries(workspaces) {
       path: workspacePath,
       rules,
       memory,
-      team: readTeamState(workspacePath),
       handoff: readHandoff(workspacePath),
       projectMcp: readProjectMcp(workspacePath),
     })
@@ -1158,7 +1203,7 @@ function workspaceEntries(workspaces) {
   return entries
 }
 
-function scan({ dshHome, profileName, profileDir, cwd, briefPath, workspaces, patchFiles, patchPath, extraSkillRoots, extraPatchFiles, profileInferred, activeSessions, excludeSessionId }) {
+function scan({ dshHome, profileName, profileDir, cwd, briefPath, workspaces, patchFiles, patchPath, extraSkillRoots, extraPatchFiles, profileInferred, activeSessions, excludeSessionId, teamSessions }) {
   const patch = patchPath || path.join(profileDir, 'cordis.patch.yml')
   const configWarnings = []
   const project = locateProject(cwd)
@@ -1237,6 +1282,19 @@ function scan({ dshHome, profileName, profileDir, cwd, briefPath, workspaces, pa
     sections: globalText ? headings(globalText).slice(0, 12) : [],
   }
   const entries = workspaceEntries(workspaces)
+  const rootSessionFor = (entryPath) => {
+    const root = path.resolve(entryPath)
+    const hits = (Array.isArray(teamSessions) ? teamSessions : []).filter(
+      (item) => item.cwd === root || item.cwd.startsWith(root + path.sep),
+    )
+    if (!hits.length) return null
+    return hits.reduce((best, item) => (best && best.time >= item.time ? best : item), null)
+  }
+  for (const entry of entries) {
+    const rootSession = rootSessionFor(entry.path)
+    const board = rootSession ? readTeamBoard(rootSession.session) : null
+    entry.team = board ? { ...board, sessionId: rootSession.session.id || '' } : null
+  }
   const briefContext = {
     skills,
     mcp,
@@ -1375,6 +1433,24 @@ export function apply(ctx, config) {
     }
   }
 
+  // Session objects for the Team board: the newest root session of a workspace wins.
+  const teamSessions = () => {
+    try {
+      const store = ctx.get('sessions')
+      const list = store && typeof store.list === 'function' ? store.list() : []
+      return list
+        .map((session) => ({ session, header: session && session.header }))
+        .filter(({ header }) => header && typeof header.cwd === 'string' && header.origin !== 'subagent')
+        .map(({ session, header }) => ({
+          cwd: path.resolve(header.cwd),
+          time: sessionLastEventTime(session, header),
+          session,
+        }))
+    } catch {
+      return []
+    }
+  }
+
   const resolveWorkspace = (value) => {
     if (!value) return ''
     if (path.isAbsolute(value) && isDirectory(value)) return path.resolve(value)
@@ -1413,6 +1489,7 @@ export function apply(ctx, config) {
       profileInferred,
       activeSessions: sessionActivity(),
       excludeSessionId: options && options.excludeSessionId ? options.excludeSessionId : '',
+      teamSessions: teamSessions(),
     })
     try {
       const effectiveAgent = agent || currentAgentFor(ctx, briefPath)

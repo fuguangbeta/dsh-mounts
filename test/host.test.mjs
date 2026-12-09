@@ -593,7 +593,7 @@ test('handoffPreview caps a long summary at 160 characters', () => {
 
 test('brief omits the active session line when there is none', async () => {
   const data = json(await call(api()))
-  assert.doesNotMatch(data.brief, /活动会话/)
+  assert.doesNotMatch(data.brief, /- 活动会话/)
 })
 
 test('brief reports active sessions for the workspace and its subdirectories', async () => {
@@ -660,7 +660,7 @@ test('brief hides the session line when only the caller is active', async () => 
         signal: new AbortController().signal,
       },
     )
-    assert.doesNotMatch(output.text, /活动会话/)
+    assert.doesNotMatch(output.text, /- 活动会话/)
   } finally {
     sessionStore.length = 0
   }
@@ -672,6 +672,92 @@ test('brief omits the relative time when the session has no timestamp', async ()
     const brief = json(await call(api())).brief
     assert.match(brief, /- 活动会话：1 个/)
     assert.doesNotMatch(brief, /（最近 /)
+  } finally {
+    sessionStore.length = 0
+  }
+})
+
+function teamSession(id, cwd, events, inherited = 0) {
+  return {
+    id,
+    header: { cwd, createdAt: Date.now(), origin: 'user' },
+    seq: events.length,
+    inheritedEventCount: inherited,
+    eventAt: (index) => events[index] || null,
+  }
+}
+
+const modeOn = { type: 'team/mode', data: { enabled: true } }
+const teamTask = (id, revision, subject, status, ownerName) => ({
+  type: 'team/task',
+  data: { teamId: 't1', task: { id, revision, subject, status, ownerName } },
+})
+
+test('brief reads the official team board from the session log', async () => {
+  sessionStore.push(
+    teamSession('sess-abc123', ws, [
+      modeOn,
+      teamTask('a', 1, '写简报', 'pending'),
+      teamTask('b', 1, '跑回归', 'in_progress', 'lead'),
+    ]),
+  )
+  try {
+    const data = json(await call(api()))
+    assert.match(data.brief, /## 团队（官方 Team）/)
+    assert.match(data.brief, /- 已开启（会话 sess-abc）/)
+    assert.match(data.brief, /- 任务：2（待办 1 \/ 进行 1 \/ 完成 0）/)
+    assert.match(data.brief, /- 跑回归（进行，lead）/)
+    const entry = data.workspaces.find((item) => item.path === ws)
+    assert.equal(entry.team.enabled, true)
+    assert.equal(entry.team.tasks.length, 2)
+  } finally {
+    sessionStore.length = 0
+  }
+})
+
+test('brief keeps only the newest revision of a team task', async () => {
+  sessionStore.push(
+    teamSession('sess-rev12345', ws, [
+      modeOn,
+      teamTask('a', 1, '写简报', 'pending'),
+      teamTask('a', 2, '写简报', 'completed'),
+    ]),
+  )
+  try {
+    const brief = json(await call(api())).brief
+    assert.match(brief, /- 任务：1（待办 0 \/ 进行 0 \/ 完成 1）/)
+  } finally {
+    sessionStore.length = 0
+  }
+})
+
+test('brief drops deleted team tasks', async () => {
+  sessionStore.push(
+    teamSession('sess-del12345', ws, [modeOn, teamTask('a', 1, '写简报', 'pending'), teamTask('a', 2, '写简报', 'deleted')]),
+  )
+  try {
+    const brief = json(await call(api())).brief
+    assert.match(brief, /- 任务：0/)
+    assert.doesNotMatch(brief, /写简报/)
+  } finally {
+    sessionStore.length = 0
+  }
+})
+
+test('brief shows no active session when the workspace has none', async () => {
+  const data = json(await call(api()))
+  assert.match(data.brief, /## 团队（官方 Team）\n- 无活动会话/)
+  const entry = data.workspaces.find((item) => item.path === ws)
+  assert.equal(entry.team, null)
+})
+
+test('brief ignores team events a fork inherited', async () => {
+  sessionStore.push(teamSession('sess-inherit', ws, [modeOn, teamTask('a', 1, '继承的任务', 'pending')], 2))
+  try {
+    const brief = json(await call(api())).brief
+    assert.match(brief, /- 未开启（会话 sess-inh）/)
+    assert.match(brief, /- 任务：0/)
+    assert.doesNotMatch(brief, /继承的任务/)
   } finally {
     sessionStore.length = 0
   }
