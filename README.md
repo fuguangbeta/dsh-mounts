@@ -68,10 +68,12 @@ changes often, that is worth something.
 
 默认两个根都收起；点开根，再点开子节。空子节展开后显示一行说明。
 标题行的搜索框常驻：输入即搜记忆文件、项目技能与项目 MCP；未选工作区时搜全部，选中后只搜该工作区。`/` 聚焦搜索框，↑↓ 选择、Enter 跳转，结果在树中定位并高亮。工作区下拉可按名称或路径过滤；选中后只展开工作区块，小节需要再点开。
+面板会记住上次选择的工作区；若该工作区已不存在，会回到「请选择工作区」。记住的只是工作区名字，不是上次会话。
 展开/收起、箭头、自绘下拉菜单与按钮统一使用 170ms 缓动；系统开启「减少动态效果」时全部关闭。
 
 *The panel in its initial state. Both roots start collapsed; open a root, then a sub-section. An empty one explains itself.
 The header search box stays visible: type to search memory files, project skills, and project MCP; with no workspace selected it searches all of them, with one selected it searches only that workspace. `/` focuses the box, ↑↓ move, Enter jumps, and the result is located in the tree and highlighted. The workspace dropdown filters by name or path; picking one opens only the workspace block, and each sub-section opens when clicked.
+The panel remembers the last picked workspace; if that workspace no longer exists it falls back to "Choose a workspace". Only the workspace name is remembered, not the previous session.
 Expand/collapse, arrows, the custom select menu, and buttons share one 170ms easing; all animation is disabled under "reduce motion".*
 
 ### 1.2 记忆展开至文件级 · *Memory Expanded to Files*

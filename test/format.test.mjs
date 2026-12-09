@@ -292,6 +292,14 @@ test('panel smoke: the loading state renders without throwing', () => {
   assert.match(output, /读取中/)
 })
 
+test('resolveStoredWorkspace keeps only a name that still exists', () => {
+  assert.equal(helpers.resolveStoredWorkspace('', ['alpha']), '')
+  assert.equal(helpers.resolveStoredWorkspace(null, ['alpha']), '')
+  assert.equal(helpers.resolveStoredWorkspace('alpha', ['alpha', 'beta']), 'alpha')
+  assert.equal(helpers.resolveStoredWorkspace('gone', ['alpha']), '')
+  assert.equal(helpers.resolveStoredWorkspace('alpha', []), '')
+})
+
 test('panel smoke: the ready state starts collapsed with no workspace picked', () => {
   const { page, ReactStub } = mountPanel({ status: 'ready', data: readySnapshot(), error: null })
   const pageElement = ReactStub.createElement(page, {})
@@ -498,7 +506,8 @@ test('panel smoke: a ready workspace opens only the block, not the sections', ()
   plan[1] = { workspace: true }
   plan[2] = helpers.workspaceExpansion('alpha').sections
   plan[3] = 'alpha'
-  plan[4] = { status: 'ready', data: { ...readySnapshot(), briefWorkspace: 'alpha' }, error: null }
+  plan[4] = true
+  plan[5] = { status: 'ready', data: { ...readySnapshot(), briefWorkspace: 'alpha' }, error: null }
   const { page, ReactStub } = mountPanel(null, plan)
   const pageElement = ReactStub.createElement(page, {})
   const expanded = collectFlags(pageElement).filter((value) => value === true)
@@ -521,7 +530,8 @@ function mountSelectedWorkspace(team) {
   plan[1] = { workspace: true }
   plan[2] = {}
   plan[3] = 'alpha'
-  plan[4] = { status: 'ready', data: snapshotWithTeam(team), error: null }
+  plan[4] = true
+  plan[5] = { status: 'ready', data: snapshotWithTeam(team), error: null }
   const { page, ReactStub } = mountPanel(null, plan)
   return renderTree(ReactStub.createElement(page, {}))
 }

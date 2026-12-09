@@ -413,6 +413,22 @@ section.dmp-block:nth-of-type(2)::after{animation-delay:60ms;}
       return status || ''
     }
 
+    function resolveStoredWorkspace(stored, names) {
+      const value = String(stored == null ? '' : stored).trim()
+      if (!value) return ''
+      const list = Array.isArray(names) ? names : []
+      return list.includes(value) ? value : ''
+    }
+
+    function readStoredWorkspace() {
+      try {
+        if (typeof window === 'undefined' || !window.localStorage) return ''
+        return String(window.localStorage.getItem('dsh-mounts.brief-workspace') || '')
+      } catch {
+        return ''
+      }
+    }
+
     function teamMemberText(t, team) {
       const size = Number(team && team.members ? team.members : 1)
       return size > 1 ? size + ' · ' + t('team.leadPlus').replace('%s', String(size - 1)) : String(size)
@@ -943,6 +959,7 @@ section.dmp-block:nth-of-type(2)::after{animation-delay:60ms;}
         wsSectionId,
         workspaceExpansion,
         menuShouldCloseOnScroll,
+        resolveStoredWorkspace,
       }
     }
 
@@ -1088,8 +1105,9 @@ section.dmp-block:nth-of-type(2)::after{animation-delay:60ms;}
           const t = useTranslate()
           const [openBlocks, setOpenBlocks] = React.useState({})
           const [openSections, setOpenSections] = React.useState({})
-          const [briefPick, setBriefPick] = React.useState('')
-          const inventory = useInventory(briefPick)
+          const [briefPick, setBriefPick] = React.useState(readStoredWorkspace)
+          const [pickReady, setPickReady] = React.useState(false)
+          const inventory = useInventory(pickReady ? briefPick : '')
           const [openMemoryWorkspaces, setOpenMemoryWorkspaces] = React.useState({})
           const [openRows, setOpenRows] = React.useState({})
           const [openSkillsScope, setOpenSkillsScope] = React.useState({})
@@ -1108,11 +1126,35 @@ section.dmp-block:nth-of-type(2)::after{animation-delay:60ms;}
           const pendingAnchor = React.useRef(null)
           const pendingPick = React.useRef(null)
           const pendingSection = React.useRef(null)
+          const initializedRef = React.useRef(false)
           const data = inventory.data
           const workspaceReady =
             !briefPick || Boolean(data && String(data.briefWorkspace || '') === briefPick)
           const searchResults =
             data && searchListOpen ? querySearch(buildSearchIndex(data, briefPick), searchQuery) : []
+
+          // Once, when the first snapshot lands: drop a stored workspace that no
+          // longer exists, then open only the workspace block for a restored pick.
+          // Later data refreshes and manual picks must not replay this.
+          React.useEffect(() => {
+            if (initializedRef.current || !data) return
+            initializedRef.current = true
+            const names = (Array.isArray(data.workspaces) ? data.workspaces : []).map((entry) => entry.name)
+            const stored = resolveStoredWorkspace(briefPick, names)
+            if (briefPick && !stored) {
+              setBriefPick('')
+              try {
+                if (typeof window !== 'undefined' && window.localStorage) {
+                  window.localStorage.removeItem('dsh-mounts.brief-workspace')
+                }
+              } catch {
+                /* storage unavailable */
+              }
+            } else if (stored) {
+              setOpenBlocks({ workspace: true })
+            }
+            setPickReady(true)
+          }, [data, briefPick])
 
           // Detect the opener after mount, never during apply: touching the Remote
           // before the client services settle used to abort the whole plugin.
@@ -1194,6 +1236,13 @@ section.dmp-block:nth-of-type(2)::after{animation-delay:60ms;}
           const pickWorkspace = (name) => {
             setHandoffDraft(null)
             pendingSection.current = null
+            try {
+              if (typeof window !== 'undefined' && window.localStorage) {
+                window.localStorage.setItem('dsh-mounts.brief-workspace', name)
+              }
+            } catch {
+              /* storage unavailable */
+            }
             // Re-picking the current workspace does not change state, so it
             // would never reach the data-ready effect; land it right away.
             if (name === briefPick && workspaceReady) {
